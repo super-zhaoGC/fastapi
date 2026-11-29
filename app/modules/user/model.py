@@ -20,12 +20,6 @@ class User(BaseModel):
 
 
 
-class Role(BaseModel):
-    """角色模型"""
-    __tablename__="role"
-    role_id:Mapped[int]=mapped_column(Integer,primary_key=True,comment="角色ID")
-    role_name:Mapped[str]=mapped_column(String(50),nullable=False,comment="角色名称")
-    role_sort:Mapped[int]=mapped_column(Integer,nullable=False,comment="角色排序")
 
 
 class UserRole(BaseModel):

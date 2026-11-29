@@ -31,7 +31,8 @@ async def login(login_data: LoginModel, db: AsyncSession = Depends(get_db)):  # 
     if not user_name or not password:  # 判断用户名或密码是否为空
         raise ServiceError("用户名或密码不能为空")  # 抛出服务错误异常
 
-    user = await user_service.select_user_by_user_name(db, user_name)  # 根据用户名查询用户信息
+    # with_password=True: 登录必须拿到密码哈希才能校验，_to_schema 默认不返回 password
+    user = await user_service.select_user_by_user_name(db, user_name, with_password=True)  # 根据用户名查询用户信息
     if user is None:  # 判断用户是否存在
         raise ServiceError("用户名错误")  # 用户不存在，抛出服务错误异常
 
@@ -45,7 +46,8 @@ async def login(login_data: LoginModel, db: AsyncSession = Depends(get_db)):  # 
             "userName": user["userName"],  # 用户名
             "sex": user["sex"],  # 性别
             "avatar": user["avatar"],  # 头像
-            "password": user["password"],  # 密码
+            # 注意: 绝对不能把 password 写进 token。
+            # JWT 只是签名(base64url 可解码)而不是加密, 写进去等于把密码哈希公开。
         },
     }
     token = token_service.create_token(login_user)  # 创建JWT令牌

@@ -1,7 +1,7 @@
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, UploadFile, File
+from fastapi import APIRouter, Depends, UploadFile, File, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -9,6 +9,7 @@ from app.core.deps import get_current_user
 from app.db.session import get_db
 from app.modules.user.schema import UpdateProfile, UpdatePassword
 from app.modules.user.service import UserService
+from app.utils import page_utils
 from app.utils.common import response_error, response_success, handle_data
 from app.utils.security_utils import get_user_id, check_password
 
@@ -83,7 +84,8 @@ async def update_password(update_pwd_data:UpdatePassword,current_user:dict = Dep
     new_pwd=update_pwd_data.new_password
 
     user_id=get_user_id(current_user)
-    user=await user_service.select_user_by_user_id(user_id,db)
+    # with_password=True: 下面要用旧密码哈希做校验，默认序列化不会返回 password
+    user=await user_service.select_user_by_user_id(user_id,db,with_password=True)
 
     password=(user or {}).get("password") or ""
 
@@ -95,3 +97,22 @@ async def update_password(update_pwd_data:UpdatePassword,current_user:dict = Dep
     if await user_service.update_password(user_id,new_pwd,db)>0:
         return response_success()
     return response_error("更新密码失败，请稍后重试")
+
+@user_router.get("/selectUserList",summary="查询用户列表")
+async def select_user_list(
+        page_num:int|None=Query(default=None,alias="pageNum"),
+        page_size:int|None=Query(default=None,alias="pageSize"),
+        user_name:str|None=Query(default=None,alias="userName"),
+        db: AsyncSession = Depends(get_db)
+):
+    """
+    查询用户列表
+    :param page_num: 页码
+    :param page_size: 每页数量
+    :param user_name: 用户名
+    :param db: 数据库会话
+    :return: 用户列表
+    """
+    page_num,page_size=page_utils.start_page(page_num,page_size)
+    data,total=await user_service.select_user_list(page_num,page_size,user_name,db)
+    return page_utils.get_data_table(data,total)

@@ -16,7 +16,7 @@ engine = create_async_engine(
     # 原因：本机 MySQL 的 system_time_zone 是 UTC，而 create_time/update_time 用的
     # server_default=func.now() / onupdate=func.now() 都是 MySQL 的 NOW()，
     # 不设置就会把 UTC 写进库，比本地时间(东八区)慢 8 小时。
-    connect_args={"init_command": "SET time_zone = '+08:00'"},
+    # connect_args={"init_command": "SET time_zone = '+08:00'"},
 )
 
 # 创建会话工厂
