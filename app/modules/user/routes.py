@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.deps import get_current_user
 from app.db.session import get_db
-from app.modules.user.schema import UpdateProfile, UpdatePassword
+from app.modules.user.schema import UpdateProfile, UpdatePassword, AddOrUpdateUser
 from app.modules.user.service import UserService
 from app.utils import page_utils
 from app.utils.common import response_error, response_success, handle_data
@@ -58,8 +58,10 @@ async def avatar(file: UploadFile = File(...), current_user: dict = Depends(get_
 
     return response_error("更新用户头像失败")
 
+
 @user_router.put("/profile", summary="更新用户个人信息")
-async def update_profile(profile_data:UpdateProfile,current_user:dict=Depends(get_current_user),db: AsyncSession = Depends(get_db)):
+async def update_profile(profile_data: UpdateProfile, current_user: dict = Depends(get_current_user),
+                         db: AsyncSession = Depends(get_db)):
     """
     更新用户个人信息
     :param profile_data: 更新个人信息的请求体
@@ -67,11 +69,13 @@ async def update_profile(profile_data:UpdateProfile,current_user:dict=Depends(ge
     :param db: 数据库会话
     :return:
     """
-    user_id=get_user_id(current_user)
-    return handle_data(await user_service.update_profile(user_id,profile_data.user_name,profile_data.sex,db))
+    user_id = get_user_id(current_user)
+    return handle_data(await user_service.update_profile(user_id, profile_data.user_name, profile_data.sex, db))
 
-@user_router.put("/updatePwd",summary="更新用户密码")
-async def update_password(update_pwd_data:UpdatePassword,current_user:dict = Depends(get_current_user),db: AsyncSession = Depends(get_db)):
+
+@user_router.put("/updatePwd", summary="更新用户密码")
+async def update_password(update_pwd_data: UpdatePassword, current_user: dict = Depends(get_current_user),
+                          db: AsyncSession = Depends(get_db)):
     """
     更新用户密码
     :param update_pwd_data: 更新密码的请求体
@@ -80,29 +84,30 @@ async def update_password(update_pwd_data:UpdatePassword,current_user:dict = Dep
     :return: 更新成功返回1，否则返回0
     """
 
-    old_pwd=update_pwd_data.old_password
-    new_pwd=update_pwd_data.new_password
+    old_pwd = update_pwd_data.old_password
+    new_pwd = update_pwd_data.new_password
 
-    user_id=get_user_id(current_user)
+    user_id = get_user_id(current_user)
     # with_password=True: 下面要用旧密码哈希做校验，默认序列化不会返回 password
-    user=await user_service.select_user_by_user_id(user_id,db,with_password=True)
+    user = await user_service.select_user_by_user_id(user_id, db, with_password=True)
 
-    password=(user or {}).get("password") or ""
+    password = (user or {}).get("password") or ""
 
     if check_password(new_pwd, password):
         return response_error("新密码不能与旧密码相同")
     if not check_password(old_pwd, password):
         return response_error("旧密码错误")
 
-    if await user_service.update_password(user_id,new_pwd,db)>0:
+    if await user_service.update_password(user_id, new_pwd, db) > 0:
         return response_success()
     return response_error("更新密码失败，请稍后重试")
 
-@user_router.get("/selectUserList",summary="查询用户列表")
+
+@user_router.get("/selectUserList", summary="查询用户列表")
 async def select_user_list(
-        page_num:int|None=Query(default=None,alias="pageNum"),
-        page_size:int|None=Query(default=None,alias="pageSize"),
-        user_name:str|None=Query(default=None,alias="userName"),
+        page_num: int | None = Query(default=None, alias="pageNum"),
+        page_size: int | None = Query(default=None, alias="pageSize"),
+        user_name: str | None = Query(default=None, alias="userName"),
         db: AsyncSession = Depends(get_db)
 ):
     """
@@ -113,6 +118,19 @@ async def select_user_list(
     :param db: 数据库会话
     :return: 用户列表
     """
-    page_num,page_size=page_utils.start_page(page_num,page_size)
-    data,total=await user_service.select_user_list(page_num,page_size,user_name,db)
-    return page_utils.get_data_table(data,total)
+    page_num, page_size = page_utils.start_page(page_num, page_size)
+    data, total = await user_service.select_user_list(page_num, page_size, user_name, db)
+    return page_utils.get_data_table(data, total)
+
+
+@user_router.post("/insert", summary="新增用户")
+async def add_user(user_data: AddOrUpdateUser, db: AsyncSession = Depends(get_db)):
+    """
+    新增用户
+    :param user_data: 新增用户信息（请求体用 Pydantic 模型接，不能用 ORM 的 User）
+    :param db: 数据库会话
+    :return: 新增成功返回1，否则返回0
+    """
+
+    # model_dump() 输出 snake_case 键，与 service 层读取的字段名保持一致
+    return handle_data(await user_service.insert_user(user_data.model_dump(), db))

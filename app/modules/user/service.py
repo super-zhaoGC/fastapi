@@ -238,3 +238,39 @@ class UserService:
 
         # 返回用户数据列表和总记录数，供调用方进行分页渲染
         return data, total
+
+    async def insert_user(self, user_data: dict, db: AsyncSession) -> int:
+        """
+        新增用户
+        :param user_data: 用户数据字典，包含用户名、密码、性别等字段
+        :param db: 异步数据库会话对象
+        :return: 新增成功返回1，否则返回0
+        """
+        # 将用户输入的明文密码进行加密处理，确保密码安全存储
+        password = encrypt_password(user_data.get("password") or "")
+        user_name = user_data.get("user_name") or ""
+        user = await self.select_user_by_user_name(db, user_name)
+        if user:
+            raise ServiceError("用户名已存在")
+
+        # 构建用户实体对象，映射到数据库users表
+        user = User(
+            user_name=user_data.get("user_name") or "",
+            password=password,
+            sex=user_data.get("sex"),
+        )
+        # 将用户实体添加到数据库会话，此时尚未提交到数据库
+        db.add(user)
+        # 执行flush操作将用户数据写入数据库，获取自增主键user_id
+        await db.flush()
+
+        # 提取用户角色ID，若存在则创建用户与角色的关联关系
+        # 注意: 这里读的是 snake_case（routes 传的是 model_dump() 的结果），
+        # 之前写 get("roleId") 会永远取到 None，角色绑定静默失效
+        role_id = user_data.get("role_id")
+        if role_id:
+            # 构建用户角色关联实体并添加到会话
+            db.add(UserRole(user_id=user.user_id, role_id=role_id))
+        # 提交事务，将用户及关联角色一并写入数据库
+        await db.commit()
+        return 1
