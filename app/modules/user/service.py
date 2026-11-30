@@ -57,7 +57,7 @@ class UserService:
         return self._to_schema(user, with_password=with_password)
 
     async def select_user_by_user_id(self, user_id: int, db: AsyncSession,
-                                     with_password: bool = False) -> dict | None:
+                                     with_password: bool = True) -> dict | None:
         """
         通过用户ID查询用户信息
 
@@ -69,10 +69,18 @@ class UserService:
         返回:
             用户信息字典，如果不存在则返回None
         """
-        user = await db.get(User, user_id)  # 根据用户ID从数据库获取用户实体
-        if user is None:  # 判断用户是否存在
-            return None  # 不存在则返回None
-        return self._to_schema(user, with_password=with_password)  # 存在则序列化为字典并返回
+        stmt = (
+            select(User, UserRole.role_id, Role.role_name)
+            .outerjoin(UserRole, User.user_id == UserRole.user_id)
+            .outerjoin(Role, UserRole.role_id == Role.role_id)
+            .where(User.user_id == user_id)
+        )
+        result = await db.execute(stmt)
+        row = result.first()
+        if row is None:  # 判断用户是否存在
+            raise ServiceError("用户不存在")
+            # return None
+        return self._to_schema(row[0], row[1], row[2], with_password=with_password)  # 存在则序列化为字典并返回
 
     async def register_user(self, register_data: dict, db: AsyncSession) -> int:
         """
@@ -272,5 +280,33 @@ class UserService:
             # 构建用户角色关联实体并添加到会话
             db.add(UserRole(user_id=user.user_id, role_id=role_id))
         # 提交事务，将用户及关联角色一并写入数据库
+        await db.commit()
+        return 1
+
+    async def update_user(self, user_data: dict, db: AsyncSession) -> int:
+        """
+        更新用户信息
+        :param user_data: 用户数据字典，包含用户ID、用户名、密码、性别等字段
+        :param db: 异步数据库会话对象
+        :return: 更新成功返回1，否则返回0
+        """
+
+        user_id = user_data.get("user_id")
+        user = await db.get(User, user_id)
+        if not user:
+            raise ServiceError("用户不存在")
+        if user_data.get("user_name"):
+            user.user_name = user_data.get("user_name") or ""
+        if user_data.get("password") and user_data.get("password") != user.password:
+            user.password = encrypt_password(user_data.get("password") or "")
+        if user_data.get("sex"):
+            user.sex = user_data.get("sex")
+        stmt = delete(UserRole).where(UserRole.user_id == user_id)
+        await db.execute(stmt)
+
+        role_id = user_data.get("role_id")
+        if role_id:
+            db.add(UserRole(user_id=user.user_id, role_id=role_id))
+
         await db.commit()
         return 1

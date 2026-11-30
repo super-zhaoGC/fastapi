@@ -134,3 +134,25 @@ async def add_user(user_data: AddOrUpdateUser, db: AsyncSession = Depends(get_db
 
     # model_dump() 输出 snake_case 键，与 service 层读取的字段名保持一致
     return handle_data(await user_service.insert_user(user_data.model_dump(), db))
+
+
+@user_router.get("/byUserId/{user_id}", summary="根据用户ID查询用户信息")
+async def select_user_by_user_id(user_id: int, db: AsyncSession = Depends(get_db)):
+    """
+    根据用户ID查询用户信息
+    :param user_id: 用户ID
+    :param db: 数据库会话
+    :return: 用户信息字典，如果不存在则返回None
+    """
+    user = await user_service.select_user_by_user_id(user_id, db, with_password=True)
+    return response_success(data=user)
+
+@user_router.put("/update", summary="更新用户信息")
+async def update_user(user_data: AddOrUpdateUser, db: AsyncSession = Depends(get_db)):
+    """
+    更新用户信息
+    :param user_data: 更新用户信息（请求体用 Pydantic 模型接，不能用 ORM 的 User）
+    :param db: 数据库会话
+    :return: 更新成功返回1，否则返回0
+    """
+    return handle_data(await user_service.update_user(user_data.model_dump(), db))
