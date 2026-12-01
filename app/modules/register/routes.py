@@ -7,10 +7,10 @@ from app.modules.login.schema import RegisterModel
 from app.utils.common import response_error, response_success
 from app.modules.user.service import UserService
 
-register_router = APIRouter()
+register_router = APIRouter(tags=["注册"])
 user_service= UserService()
 
-@register_router.post("", tags=["register"],summary="注册用户")
+@register_router.post("", summary="注册用户")
 async def register_user(register_data:RegisterModel,db: AsyncSession=Depends(get_db)):
     """
     注册用户

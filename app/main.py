@@ -12,8 +12,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.core.exception_handler import register_exception_handlers
 
 from app.modules.home.routes import home_router
-from app.modules.login.routes import login_router
-from app.modules.user.routes import user_router
+from app.modules.login.route import login_router
+from app.modules.role.route import role_router
+from app.modules.user.route import user_router
 from app.modules.register.routes import register_router
 
 
@@ -91,10 +92,11 @@ register_exception_handlers(app)
 
 # 注册路由模块
 # app.include_router(home_router,prefix=f"/api/{version}/home",tags=["home"])
-app.include_router(home_router,prefix=f"/home",tags=["home"])
-app.include_router(login_router,prefix=f"/login",tags=["login"])
-app.include_router(user_router,prefix=f"/system/user",tags=["user"])
-app.include_router(register_router,prefix=f"/register",tags=["register"])
+app.include_router(home_router,prefix=f"/home")
+app.include_router(register_router,prefix=f"/register")
+app.include_router(login_router,prefix=f"/login")
+app.include_router(user_router,prefix=f"/system/user")
+app.include_router(role_router,prefix=f"/system/role")
 
 
 

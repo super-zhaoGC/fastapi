@@ -299,7 +299,7 @@ class UserService:
             user.user_name = user_data.get("user_name") or ""
         if user_data.get("password") and user_data.get("password") != user.password:
             user.password = encrypt_password(user_data.get("password") or "")
-        if user_data.get("sex"):
+        if user_data.get("sex") is not None:
             user.sex = user_data.get("sex")
         stmt = delete(UserRole).where(UserRole.user_id == user_id)
         await db.execute(stmt)
@@ -310,3 +310,23 @@ class UserService:
 
         await db.commit()
         return 1
+
+    async def deleteBatch_users(self,ids:list[int],db:AsyncSession)->int:
+        """
+        批量删除用户
+        :param ids: 用户ID列表
+        :param db: 异步数据库会话对象
+        :return: 删除成功返回1，否则返回0
+        """
+        stmt=select(User).where(User.user_id.in_(ids))
+        users=await db.execute(stmt)
+        users=users.scalars().all()
+        for user in users:
+            await db.delete(user)
+
+        await db.execute(delete(UserRole).where(UserRole.user_id.in_(ids)))
+        await db.commit()
+        return 1
+
+
+

@@ -7,15 +7,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.deps import get_current_user
 from app.db.session import get_db
+from app.modules.user.model import UserRole
 from app.modules.user.schema import UpdateProfile, UpdatePassword, AddOrUpdateUser
 from app.modules.user.service import UserService
 from app.utils import page_utils
 from app.utils.common import response_error, response_success, handle_data
 from app.utils.security_utils import get_user_id, check_password
 
-user_router = APIRouter(dependencies=[Depends(get_current_user)])
+#dependencies=[Depends(get_current_user)] 表示所有路由都需要先验证当前用户是否登录
+user_router = APIRouter(dependencies=[Depends(get_current_user)],tags=["用户"])
 user_service = UserService()
-
 
 @user_router.post("/profile/avatar", summary="更新用户头像")
 async def avatar(file: UploadFile = File(...), current_user: dict = Depends(get_current_user),
@@ -148,11 +149,36 @@ async def select_user_by_user_id(user_id: int, db: AsyncSession = Depends(get_db
     return response_success(data=user)
 
 @user_router.put("/update", summary="更新用户信息")
-async def update_user(user_data: AddOrUpdateUser, db: AsyncSession = Depends(get_db)):
+async def update_user(user_data: AddOrUpdateUser, current_user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
     """
     更新用户信息
     :param user_data: 更新用户信息（请求体用 Pydantic 模型接，不能用 ORM 的 User）
     :param db: 数据库会话
     :return: 更新成功返回1，否则返回0
     """
+    current_user_id = current_user.get("userId")
+    user = await user_service.select_user_by_user_id(current_user_id, db, with_password=True)
+    role_id = user.get("roleId")
+    if role_id != 1:
+        return response_error("只有管理员才能更新用户信息")
     return handle_data(await user_service.update_user(user_data.model_dump(), db))
+
+@user_router.delete("/delete/{ids}", summary="批量删除用户")
+async def delete_batch_users(ids: str, current_user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    """
+    批量删除用户
+    :param ids: 用户ID列表，多个用英文逗号分隔，例如 9 或 9,10
+    :param current_user: 当前登录用户信息
+    :param db: 数据库会话
+    :return: 删除成功返回1，否则返回0
+    """
+    current_user_id=current_user.get("userId")
+    user = await user_service.select_user_by_user_id(current_user_id, db, with_password=True)
+    role_id=user.get("roleId")
+    if role_id!=1:
+        return response_error("只有管理员才能删除用户")
+    if str(current_user_id) in ids.split(","):
+        return response_error("不能删除自己")
+    # 注意: 路径原来是 "detele"（拼写错误），导致前端请求 /delete/9 直接 404
+    ids = [int(i) for i in ids.split(",") if i.strip()]
+    return handle_data(await user_service.deleteBatch_users(ids, db))

@@ -10,11 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.deps import get_current_user
 from app.utils.security_utils import get_user_id,check_password
 
-login_router = APIRouter()  # 创建登录路由实例
+login_router = APIRouter(tags=["登录"])  # 创建登录路由实例
 user_service = UserService()  # 初始化用户服务实例
 
 
-@login_router.post("", response_model=LoginResponse)  # 定义登录接口，POST方法
+@login_router.post("", response_model=LoginResponse,summary="用户登录")  # 定义登录接口，POST方法
 async def login(login_data: LoginModel, db: AsyncSession = Depends(get_db)):  # 登录函数，接收登录数据和数据库会话
     """
     用户登录接口
@@ -54,7 +54,7 @@ async def login(login_data: LoginModel, db: AsyncSession = Depends(get_db)):  # 
 
     return response_success(token=token)  # 返回包含令牌的的成功响应
 
-@login_router.get("/getInfo")  # 定义获取用户信息接口，GET方法，路由为/getInfo
+@login_router.get("/getInfo",summary="获取用户信息")  # 定义获取用户信息接口，GET方法，路由为/getInfo
 async def get_info(current_user: dict = Depends(get_current_user), db: AsyncSession = Depends(get_db)):  # 获取用户信息函数，通过依赖注入获取当前用户和数据库会话
     """
     获取用户信息接口
