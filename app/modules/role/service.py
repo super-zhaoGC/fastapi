@@ -1,18 +1,39 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete, func
 
+from app.core.exception_handler import ServiceError
 from app.modules.role.model import Role, RoleMenu
 from app.modules.role.schema import RoleRead, RoleAddOrUpdate
 
 
 class RoleService:
 
-    def _to_schema(self, role: Role) -> dict:  # ORM实体转dict
-        """将Role模型转换为RoleRead schema"""
+    def _to_schema(self, role: Role, menu_ids: list[int] | None = None) -> dict:  # ORM实体转dict
+        """将Role模型转换为RoleRead schema
+
+        menu_ids 不在 Role 实体上（它存在 role_menu 关联表里），所以由调用方查好后传进来；
+        RoleRead 里 menu_ids 默认是空列表，不传就是「该角色未分配菜单」。
+        """
         schema = RoleRead.model_validate(role)
+        if menu_ids is not None:
+            schema = schema.model_copy(update={"menu_ids": menu_ids})
         return schema.model_dump(by_alias=True, exclude_none=True)  # 排除None值
 
-    async def select_role_list(self, db: AsyncSession, role_name: str | None = None) -> list[Role]:
+    async def _menu_ids_map(self, db: AsyncSession, role_ids: list[int]) -> dict[int, list[int]]:
+        """批量查询多个角色已分配的菜单ID，返回 {role_id: [menu_id, ...]}
+
+        一次 SQL 查完，避免在循环里逐个角色查（N+1 查询）。
+        """
+        if not role_ids:
+            return {}
+        stmt = select(RoleMenu.role_id, RoleMenu.menu_id).where(RoleMenu.role_id.in_(role_ids))
+        rows = (await db.execute(stmt)).all()
+        menu_map: dict[int, list[int]] = {}  # 角色ID -> 菜单ID列表
+        for role_id, menu_id in rows:
+            menu_map.setdefault(role_id, []).append(menu_id)
+        return menu_map
+
+    async def select_role_list(self, db: AsyncSession, role_name: str | None = None) -> list[dict]:
         """
         根据角色名称查询角色列表
         :param role_name: 角色名称
@@ -25,8 +46,10 @@ class RoleService:
             # 角色名称模糊查询
             stmt = stmt.where(Role.role_name.like(f"%{role_name}%")).order_by(Role.role_sort)
         result = await db.execute(stmt)
-        roles = result.scalars().all()
-        return list(roles)
+        roles = list(result.scalars().all())
+        # 批量补上每个角色的菜单ID，再统一转成前端要的 dict
+        menu_map = await self._menu_ids_map(db, [role.role_id for role in roles])
+        return [self._to_schema(role, menu_map.get(role.role_id, [])) for role in roles]
 
     async def select_role_page(self, page_num: int, page_size: int, role_name: str | None, db: AsyncSession) -> tuple[
         list[dict], int]:
@@ -55,8 +78,9 @@ class RoleService:
         result = await db.execute(stmt)
         # 5. scalars() 取出结果集中每个行的第一个实体列（Role 对象），再转成 list
         roles = list(result.scalars().all())
-        # 6. ORM 实体转 dict，按 alias 输出字段名并剔除 None 值，适配前端字段要求
-        data = [self._to_schema(role) for role in roles]
+        # 6. 批量补菜单ID并转 dict，按 alias 输出字段名、剔除 None 值，适配前端字段要求
+        menu_map = await self._menu_ids_map(db, [role.role_id for role in roles])
+        data = [self._to_schema(role, menu_map.get(role.role_id, [])) for role in roles]
         # 7. 返回当前页数据与总记录数
         return data, total
 
@@ -81,12 +105,65 @@ class RoleService:
         menu_ids = list(
             result.scalars().all()
         )
-        # 5. 先把 ORM 实体校验成 RoleRead
-        #    注意：RoleRead 要求 menu_ids 字段，而 Role 实体上没有该属性，
-        #    所以必须先 model_validate，再用 model_copy 补数据，不能直接 validate
-        role_read = RoleRead.model_validate(role)
-        # 6. model_copy(update=...) 基于原对象覆盖字段并返回新对象，不影响原实例
-        #    update 传字典不触发字段级校验，但数据源是数据库，类型天然正确
-        read_model_copy = role_read.model_copy(update={"menu_ids": menu_ids})
-        # 7. 按 alias 输出字段名（roleId/menuIds 等）并剔除 None 值，适配前端
-        return read_model_copy.model_dump(by_alias=True, exclude_none=True)
+        # 5. 走统一的 _to_schema，把查到的 menu_ids 一起带上
+        #    （RoleRead 里 menu_ids 有默认空列表，所以直接传实体校验不会报 Field required）
+        # 6. 按 alias 输出字段名（roleId/menuIds 等）并剔除 None 值，适配前端
+        return self._to_schema(role, menu_ids)
+
+    async def _insert_role_menu(self, db: AsyncSession, role_id: int, menu_ids: list[int])->int:
+        """
+        插入角色菜单关联记录
+        :param db: 数据库会话
+        :param role_id: 角色ID
+        :param menu_ids: 菜单ID列表
+        :return: 是否插入成功
+        """
+        if not menu_ids:
+            return 1
+        role_menu_list=[RoleMenu(role_id=role_id,menu_id=menu_id) for menu_id in menu_ids]
+        db.add_all(role_menu_list)
+        # await db.commit()
+        return len(role_menu_list)
+
+    async def insert_role(self, db: AsyncSession, role_data: dict)->int:
+        """
+        插入角色记录
+        :param db: 数据库会话
+        :param role_data: 角色数据字典，包含 role_name, role_sort, menu_ids
+        :return: 角色ID
+        """
+        role=Role(
+            role_name=role_data.get("role_name") or"",
+            role_sort=role_data.get("role_sort") or 0,
+        )
+        db.add(role)
+        await db.flush()
+
+        rows=await self._insert_role_menu(db=db, role_id=role.role_id, menu_ids=role_data.get("menu_ids") or [])
+        await db.commit()
+        return rows
+
+    async def update_role(self, db: AsyncSession, role_data: dict)->int:
+        """
+        更新角色记录
+        :param db: 数据库会话
+        :param role_data: 角色数据字典，包含 role_id, role_name, role_sort, menu_ids
+        :return: 是否更新成功
+        """
+        role_id=role_data.get("role_id")
+
+        role=await db.get(Role, role_id)
+        if role is None:
+            raise ServiceError("角色不存在")
+        if role_data.get("role_name"):
+            role.role_name=role_data["role_name"]
+        if role_data.get("role_sort"):
+            role.role_sort=role_data["role_sort"]
+
+        rows=1
+
+        stmt=delete(Role).where(Role.role_id==role_id)
+        await self._insert_role_menu(db, role_id, role_data.get("menu_ids") or [])
+        await db.execute(stmt)
+        await db.commit()
+        return rows

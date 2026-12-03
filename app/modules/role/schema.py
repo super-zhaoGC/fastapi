@@ -18,16 +18,13 @@ class RoleRead(BaseModel):
     role_id:int = Field(alias="roleId",description="角色ID")
     role_name:str = Field(alias="roleName",description="角色名称")
     role_sort:int = Field(alias="roleSort",description="显示排序")
-    menu_ids:list[int] = Field(alias="menuIds",description="菜单ID列表")
+    menu_ids:list[int] = Field(default_factory=list, alias="menuIds",description="菜单ID列表")
     create_time:datetime = Field(alias="createTime",description="创建时间")
     update_time:datetime = Field(alias="updateTime",description="更新时间")
-    @field_serializer("create_time")
-    def serialize_time(self, value: datetime | None):
-        """时间格式化: 返回给前端时统一显示为 xxxx-xx-xx xx:xx:xx"""
-        if value is None:
-            return None
-        return value.strftime("%Y-%m-%d %H:%M:%S")
-    @field_serializer("update_time")
+    # 注意: 两个时间字段必须写在同一个 @field_serializer 里，或用不同的方法名。
+    # 之前两处都叫 serialize_time，第二个会把第一个覆盖掉（Pydantic 会告警
+    # "serialize_time overrides an existing @field_serializer"），导致 create_time 没被格式化。
+    @field_serializer("create_time", "update_time")
     def serialize_time(self, value: datetime | None):
         """时间格式化: 返回给前端时统一显示为 xxxx-xx-xx xx:xx:xx"""
         if value is None:

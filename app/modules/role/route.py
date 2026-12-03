@@ -3,10 +3,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.deps import get_current_user
 from app.db.session import get_db
+from app.modules.role.schema import RoleAddOrUpdate
 from app.modules.role.service import RoleService
 from app.modules.user.service import UserService
 from app.utils import page_utils
-from app.utils.common import response_success, response_error
+from app.utils.common import response_success, response_error, handle_data
 
 role_router = APIRouter(dependencies=[Depends(get_current_user)], tags=["角色"])
 role_service = RoleService()
@@ -20,8 +21,7 @@ async def get_role_list(db: AsyncSession = Depends(get_db)):
     :param db: 数据库会话
     :return: 角色列表
     """
-    result = await role_service.select_role_list(db)
-    data = [role_service._to_schema(role) for role in result]
+    data = await role_service.select_role_list(db)
     return response_success(data=data)
 
 
@@ -60,3 +60,15 @@ async def get_role_detail(role_id: int, db: AsyncSession = Depends(get_db)):
     if not role:
         return response_error(msg="角色不存在")
     return response_success(data=role)
+
+@role_router.post("/insert", summary="插入角色记录")
+async def insert_role(role_data: RoleAddOrUpdate, db: AsyncSession = Depends(get_db)):
+    """
+    插入角色记录
+    :param role_data: 角色数据字典，包含 role_name, role_sort, menu_ids
+    :param db: 数据库会话
+    :return: 是否插入成功
+    """
+    # model_dump() 输出 snake_case 键（role_name/role_sort/menu_ids），与 service 层读取一致
+    result=await role_service.insert_role(db,role_data.model_dump())
+    return handle_data(result)
