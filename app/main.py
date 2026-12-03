@@ -13,6 +13,7 @@ from app.core.exception_handler import register_exception_handlers
 
 from app.modules.home.routes import home_router
 from app.modules.login.route import login_router
+from app.modules.menu.route import menu_router
 from app.modules.role.route import role_router
 from app.modules.user.route import user_router
 from app.modules.register.routes import register_router
@@ -97,6 +98,7 @@ app.include_router(register_router,prefix=f"/register")
 app.include_router(login_router,prefix=f"/login")
 app.include_router(user_router,prefix=f"/system/user")
 app.include_router(role_router,prefix=f"/system/role")
+app.include_router(menu_router,prefix=f"/system/menu")
 
 
 
