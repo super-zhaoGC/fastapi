@@ -150,20 +150,52 @@ class RoleService:
         :param role_data: 角色数据字典，包含 role_id, role_name, role_sort, menu_ids
         :return: 是否更新成功
         """
+        # 1. 从入参取出角色主键 role_id
         role_id=role_data.get("role_id")
 
+        # 2. 按主键取角色实体，db.get 走主键索引/一级缓存，比 select 更高效
         role=await db.get(Role, role_id)
         if role is None:
+            # 3. 角色不存在，抛业务异常交给全局异常处理器统一转成错误响应
             raise ServiceError("角色不存在")
+        # 4. 局部更新：只覆盖传了值的字段，没传的字段保持原值（部分更新语义）
         if role_data.get("role_name"):
             role.role_name=role_data["role_name"]
         if role_data.get("role_sort"):
             role.role_sort=role_data["role_sort"]
 
+        # 5. 角色已存在且字段已赋值，固定返回 1 表示更新成功
         rows=1
 
-        stmt=delete(Role).where(Role.role_id==role_id)
-        await self._insert_role_menu(db, role_id, role_data.get("menu_ids") or [])
+        # 6. 删除旧的关联/角色数据
+        #    注意：此处 delete 的目标是 RoleMenu 关联表
+        stmt=delete(RoleMenu).where(RoleMenu.role_id==role_id)
         await db.execute(stmt)
+        # 7. 重建角色与菜单的关联：按最新的 menu_ids 插入关联记录
+        #    menu_ids 为空列表时表示该角色不再分配任何菜单
+        await self._insert_role_menu(db, role_id, role_data.get("menu_ids") or [])
+        # 8. 提交事务，使角色字段更新与关联变更一起生效
         await db.commit()
         return rows
+
+    async def delete_role_by_ids(self, db: AsyncSession, role_ids: list[int])->int:
+        """
+        删除角色记录
+        :param db: 数据库会话
+        :param role_ids: 角色ID列表
+        :return: 是否删除成功
+        """
+        # 1. 用 in_ 批量查出待删除的角色实体
+        stmt = select(Role).where(Role.role_id.in_(role_ids))
+        result = await db.execute(stmt)
+        roles = result.scalars().all()
+        # 2. 逐个删除角色实体，ORM 只做标记，真正落库在 commit 时
+        for role in roles:
+            await db.delete(role)
+        # 3. 同步清理 role_menu 关联表，避免留下指向已删角色的脏数据
+        where = delete(RoleMenu).where(RoleMenu.role_id.in_(role_ids))
+        await db.execute(where)
+        # 4. 提交事务，角色与关联表的删除一次性生效
+        await db.commit()
+        # 5. 返回实际删除的角色数量（不存在的 ID 不计入）
+        return len(roles)

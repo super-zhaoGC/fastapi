@@ -72,3 +72,33 @@ async def insert_role(role_data: RoleAddOrUpdate, db: AsyncSession = Depends(get
     # model_dump() 输出 snake_case 键（role_name/role_sort/menu_ids），与 service 层读取一致
     result=await role_service.insert_role(db,role_data.model_dump())
     return handle_data(result)
+
+@role_router.put("/update", summary="更新角色记录")
+async def update_role(role_data: RoleAddOrUpdate, db: AsyncSession = Depends(get_db)):
+    """
+    更新角色记录
+    :param role_data: 角色数据字典，包含 role_id, role_name, role_sort, menu_ids
+    :param db: 数据库会话
+    :return: 是否更新成功
+    """
+    result=await role_service.update_role(db,role_data.model_dump())
+    return handle_data(result)
+
+@role_router.delete("/delete/{role_ids}", summary="删除角色记录")
+async def delete_role(role_ids: str, db: AsyncSession = Depends(get_db)):
+    """
+    删除角色记录
+    :param role_ids: 角色ID列表，多个用英文逗号分隔，例如 1 或 1,2。路径参数只能是标量类型，
+                     不能直接声明为 list[int]（FastAPI 会在注册路由时报 Path params must be of one of the supported types）
+    :param db: 数据库会话
+    :return: 是否删除成功
+    """
+    # 与 user 模块 /delete/{ids} 保持一致的写法：路径里用逗号分隔的字符串，再转成 int 列表
+    try:
+        ids = [int(i) for i in role_ids.split(",") if i.strip()]
+    except ValueError:
+        return response_error(msg="角色ID格式错误，应为数字或逗号分隔的数字")
+    if not ids:
+        return response_error(msg="角色ID不能为空")
+    result=await role_service.delete_role_by_ids(db,ids)
+    return handle_data(result)
