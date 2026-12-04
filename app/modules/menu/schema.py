@@ -5,11 +5,11 @@ from pydantic import BaseModel, Field, field_serializer
 
 class MenuRead(BaseModel):
     """菜单读取模型"""
-    model_config = {"populate_by_name": True,"from_attributes": True}
-    menu_id:int|None=Field(default=None,alias="menuId")
-    menu_name:str|None=Field(default=None,alias="menuName")
-    parent_id:int|None=Field(default=None,alias="parentId")
-    menu_sort:int|None=Field(default=None,alias="menuSort")
+    model_config = {"populate_by_name": True, "from_attributes": True}
+    menu_id: int | None = Field(default=None, alias="menuId")
+    menu_name: str | None = Field(default=None, alias="menuName")
+    parent_id: int | None = Field(default=None, alias="parentId")
+    menu_sort: int | None = Field(default=None, alias="menuSort")
 
     # 路由地址
     path: str | None = None
@@ -31,3 +31,21 @@ class MenuRead(BaseModel):
         if value is None:
             return None
         return value.strftime("%Y-%m-%d %H:%M:%S")
+
+
+class MenuCreateAndUpdate(BaseModel):
+    """菜单创建/更新模型"""
+    model_config = {"populate_by_name": True}  # 允许按字段名填充模型
+    menu_id: int | None = Field(default=None, alias="menuId")
+    menu_name: str | None = Field(default=None, alias="menuName")
+    parent_id: int | None = Field(default=None, alias="parentId")
+    menu_sort: int | None = Field(default=None, alias="menuSort")
+
+    # 路由地址
+    path: str | None = None
+    # 组件路径
+    component: str | None = None
+    # 菜单类型(M目录 C菜单)
+    menu_type: str | None = Field(default=None, alias="menuType")
+    # 菜单图标
+    icon: str | None = None
